@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, Fragment } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
@@ -23,7 +23,10 @@ import {
   Sparkles,
   RefreshCw,
   ShieldAlert,
-  Target
+  Target,
+  Users,
+  UserPlus,
+  ClipboardCheck
 } from 'lucide-react';
 import { API, API_ANALISE } from '../services/api';
 import '../styles/TorneiosPage.css';
@@ -33,9 +36,19 @@ import PopupSorteio from '../components/PopupSorteio';
 import PopupCopaReal from '../components/PopupCopaReal';
 import PopupCopaLiga from '../components/PopupCopaLiga';
 import PopupPunicao from '../components/PopupPunicao';
+import PopupCriarEquipe from '../components/PopupCriarEquipe';
+import PopupAdicionarMembroEquipe from '../components/PopupAdicionarMembroEquipe';
+import PopupDefinirCapitao from '../components/PopupDefinirCapitao';
 import { PdfRelatorioFase } from '../components/RelatorioFase';
 import { useAppContext } from '../context/AppContext';
 import { DashboardLayout } from '../layouts/DashboardLayout';
+import { extrairErro } from '../utils/extrairErro';
+import type {
+  CandidatoEquipe,
+  EquipeResumoDTO,
+  EquipeTabelaoDTO,
+  MembroEquipeDTO,
+} from '../types/equipe';
 
 interface FaseTorneioDTO {
   id: string;
@@ -185,6 +198,38 @@ function formatarDataHora(iso: string): string {
   }
 }
 
+function formatarSaldo(valor: number): string {
+  return valor > 0 ? `+${valor}` : String(valor);
+}
+
+function corSaldo(valor: number): string {
+  if (valor > 0) return '#10b981';
+  if (valor < 0) return '#ef4444';
+  return 'var(--text-gray)';
+}
+
+function EquipeAvatar({ nome, imagem, tamanho = 40 }: { nome: string; imagem?: string | null; tamanho?: number }) {
+  const estilo = { width: tamanho, height: tamanho, borderRadius: tamanho * 0.3 };
+  if (imagem) {
+    return (
+      <img
+        src={imagem}
+        alt={nome}
+        className="clas-avatar"
+        style={estilo}
+        onError={(e) => {
+          (e.target as HTMLImageElement).src = 'https://via.placeholder.com/40?text=?';
+        }}
+      />
+    );
+  }
+  return (
+    <div className="clas-avatar clas-avatar-fallback" style={estilo}>
+      {nome.trim().charAt(0).toUpperCase() || '?'}
+    </div>
+  );
+}
+
 export function TelaFase() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -199,6 +244,12 @@ export function TelaFase() {
   const [showSorteioPopup, setShowSorteioPopup] = useState(false);
   const [showCopaRealPopup, setShowCopaRealPopup] = useState(false);
   const [showCopaLigaPopup, setShowCopaLigaPopup] = useState(false);
+  const [showCriarEquipePopup, setShowCriarEquipePopup] = useState(false);
+  const [showMembroEquipePopup, setShowMembroEquipePopup] = useState(false);
+  const [showCapitaoPopup, setShowCapitaoPopup] = useState(false);
+
+  const [equipeExpandida, setEquipeExpandida] = useState<string | null>(null);
+  const [validacaoElenco, setValidacaoElenco] = useState<string[] | null>(null);
   
   const [punicaoTarget, setPunicaoTarget] = useState<{
     id: string;
@@ -216,16 +267,41 @@ export function TelaFase() {
     staleTime: 1000 * 30,
   });
 
+  const ehLigaClas = fase?.tipoTorneio === 'PONTOS_CORRIDOS' && fase?.algoritmoLiga === 'TORNEIO_CLAS';
+  const ehMataMataClas = fase?.tipoTorneio === 'MATA_MATA' && fase?.algoritmoMataMata === 'TORNEIO_CLAS';
+  const ehClas = ehLigaClas || ehMataMataClas;
+
   const { data: participantes = [], isLoading: isLoadingParticipantes } = useQuery<ParticipanteFase[]>({
-  queryKey: ['participantes-fase', faseId],
-  queryFn: async () => {
-    const response = await API.get(`/participacao-fase/fase/${faseId}`);
-    return Array.isArray(response.data) ? response.data : [];
-  },
-  enabled: !!faseId,
-  refetchInterval: 5000,
-  staleTime: 2000
-});
+    queryKey: ['participantes-fase', faseId],
+    queryFn: async () => {
+      const response = await API.get(`/participacao-fase/fase/${faseId}`);
+      return Array.isArray(response.data) ? response.data : [];
+    },
+    enabled: !!faseId,
+    refetchInterval: 5000,
+    staleTime: 2000
+  });
+
+  const { data: equipes = [] } = useQuery<EquipeResumoDTO[]>({
+    queryKey: ['equipes-torneio', torneioId],
+    queryFn: async () => {
+      const response = await API.get(`/equipe/torneio/${torneioId}`);
+      return Array.isArray(response.data) ? response.data : [];
+    },
+    enabled: !!torneioId && ehLigaClas,
+    staleTime: 1000 * 60,
+  });
+
+  const { data: tabelaoEquipes = [], isLoading: isLoadingTabelao } = useQuery<EquipeTabelaoDTO[]>({
+    queryKey: ['tabelao-equipes', faseId],
+    queryFn: async () => {
+      const response = await API.get(`/equipe/fase/${faseId}/tabelao`);
+      return Array.isArray(response.data) ? response.data : [];
+    },
+    enabled: !!faseId && ehLigaClas,
+    refetchInterval: 10000,
+    staleTime: 5000,
+  });
 
   const {
     data: analise,
@@ -274,12 +350,56 @@ export function TelaFase() {
     },
   });
 
+  const validarElencoMutation = useMutation({
+    mutationFn: async () => {
+      const response = await API.get<string[]>(`/equipe/fase/${faseId}/validar`);
+      return Array.isArray(response.data) ? response.data : [];
+    },
+    onSuccess: (erros) => setValidacaoElenco(erros),
+    onError: (err) => setValidacaoElenco([extrairErro(err, 'Não foi possível validar o elenco.')]),
+  });
+
+  const equipePorId = useMemo(() => {
+    return new Map(equipes.map((e) => [e.id, e]));
+  }, [equipes]);
+
+  const equipePorParticipacao = useMemo(() => {
+    const mapa = new Map<string, { id: string; nome: string }>();
+    tabelaoEquipes.forEach((t) => {
+      t.membros.forEach((m) => {
+        mapa.set(m.participacaoId, { id: t.classificacao.equipeId, nome: t.classificacao.nome });
+      });
+    });
+    return mapa;
+  }, [tabelaoEquipes]);
+
+  const membrosPorEquipe = useMemo(() => {
+    const mapa: Record<string, MembroEquipeDTO[]> = {};
+    tabelaoEquipes.forEach((t) => {
+      mapa[t.classificacao.equipeId] = t.membros;
+    });
+    return mapa;
+  }, [tabelaoEquipes]);
+
+  const candidatosSemEquipe = useMemo<CandidatoEquipe[]>(() => {
+    return participantes
+      .filter((p) => !!p.id && !equipePorParticipacao.has(p.id))
+      .map((p) => ({
+        participacaoId: p.id as string,
+        jogadorClubeId: p.jogadorClubeId,
+        nomeJogador: p.nomeJogador,
+        nomeClube: p.nomeClube,
+      }));
+  }, [participantes, equipePorParticipacao]);
+
   const filteredParticipantes = useMemo(() => {
+    const termo = searchTerm.toLowerCase();
     return participantes.filter(p =>
-      (p?.nomeJogador || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p?.nomeClube || '').toLowerCase().includes(searchTerm.toLowerCase())
+      (p?.nomeJogador || '').toLowerCase().includes(termo) ||
+      (p?.nomeClube || '').toLowerCase().includes(termo) ||
+      (p?.id ? (equipePorParticipacao.get(p.id)?.nome || '').toLowerCase().includes(termo) : false)
     );
-  }, [participantes, searchTerm]);
+  }, [participantes, searchTerm, equipePorParticipacao]);
 
   const legendas = useMemo(() => {
     const zones = new Map<string, string>();
@@ -312,6 +432,16 @@ export function TelaFase() {
 
   const isProprietario = currentUser && currentUser.cargo === 'PROPRIETARIO';
   const isDiretor = currentUser && currentUser.cargo === 'DIRETOR';
+  const podeGerirEquipes = Boolean(isProprietario || isDiretor);
+
+  const colunasTabela = (isAdmin ? 11 : 10) + (ehLigaClas ? 1 : 0);
+
+  const aposAlterarEquipes = () => {
+    setValidacaoElenco(null);
+    queryClient.invalidateQueries({ queryKey: ['tabelao-equipes', faseId] });
+    queryClient.invalidateQueries({ queryKey: ['equipes-torneio', torneioId] });
+    queryClient.invalidateQueries({ queryKey: ['participantes-fase', faseId] });
+  };
 
   const handleExportarPdf = async () => {
     if (gerandoPdf) return;
@@ -952,6 +1082,122 @@ export function TelaFase() {
         .cenario-valor-label { font-size: 0.65rem; color: var(--text-gray); text-transform: uppercase; }
         .cenario-valor-num { font-weight: 800; font-size: 0.9rem; }
 
+        .clas-tag {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 0.75rem;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+          color: #f59e0b;
+          background: rgba(245, 158, 11, 0.15);
+          padding: 3px 10px;
+          border-radius: 20px;
+          margin-left: 8px;
+        }
+        .clas-container {
+          background: var(--bg-card);
+          border-radius: 24px;
+          border: 1px solid var(--border-color);
+          overflow: hidden;
+          box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.05);
+          margin-bottom: 8px;
+        }
+        .clas-header {
+          background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+          padding: 24px 28px;
+          color: white;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 16px;
+        }
+        .clas-header-left { display: flex; align-items: center; gap: 12px; }
+        .clas-header-icon {
+          width: 44px; height: 44px;
+          border-radius: 12px;
+          background: rgba(255,255,255,0.12);
+          display: flex; align-items: center; justify-content: center;
+          flex-shrink: 0;
+        }
+        .clas-header-title { font-size: 1.2rem; font-weight: 800; }
+        .clas-header-sub { font-size: 0.8rem; color: rgba(255,255,255,0.65); margin-top: 2px; }
+        .clas-header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .clas-btn-header {
+          display: flex; align-items: center; gap: 6px;
+          padding: 8px 14px; border-radius: 10px;
+          font-weight: 600; font-size: 0.82rem;
+          cursor: pointer; transition: all 0.2s;
+          color: white;
+          background: rgba(255,255,255,0.12);
+          border: 1px solid rgba(255,255,255,0.2);
+        }
+        .clas-btn-header:hover { background: rgba(255,255,255,0.22); }
+        .clas-btn-header:disabled { opacity: 0.6; cursor: not-allowed; }
+        .clas-body { padding: 8px 0 0 0; }
+        .clas-table-wrap { overflow-x: auto; }
+        .clas-row { cursor: pointer; transition: background 0.2s; border-left: 6px solid transparent; }
+        .clas-row:hover { background: var(--hover-bg); }
+        .clas-row-classificada { border-left-color: #10b981; }
+        .clas-pos { font-weight: 800; text-align: center; }
+        .clas-equipe-cell { display: flex; align-items: center; gap: 14px; }
+        .clas-avatar { object-fit: cover; flex-shrink: 0; background: var(--border-color); }
+        .clas-avatar-fallback {
+          display: flex; align-items: center; justify-content: center;
+          font-weight: 800; color: var(--primary);
+          background: rgba(78, 62, 255, 0.12);
+        }
+        .clas-equipe-nome { font-weight: 800; font-size: 1rem; color: var(--text-dark); }
+        .clas-equipe-sub {
+          font-size: 0.75rem; color: var(--text-gray); font-weight: 500;
+          display: flex; align-items: center; gap: 4px;
+        }
+        .clas-chevron { transition: transform 0.2s; color: var(--text-gray); }
+        .clas-chevron.aberto { transform: rotate(90deg); }
+        .clas-membros-row td { background: var(--hover-bg); padding: 0 !important; }
+        .clas-membros { padding: 8px 24px 16px 24px; }
+        .clas-membros-table { width: 100%; border-collapse: collapse; }
+        .clas-membros-table th {
+          font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;
+          color: var(--text-gray); font-weight: 700;
+          padding: 8px 10px; text-align: center; border-bottom: 1px solid var(--border-color);
+        }
+        .clas-membros-table td {
+          padding: 8px 10px; text-align: center; font-size: 0.88rem;
+          border-bottom: 1px solid var(--border-color); color: var(--text-dark);
+        }
+        .clas-membros-table th:first-child, .clas-membros-table td:first-child { text-align: left; }
+        .clas-membro-nome { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+        .clas-chip-equipe {
+          display: inline-flex; align-items: center; gap: 6px;
+          font-size: 0.75rem; font-weight: 700;
+          padding: 3px 10px; border-radius: 20px;
+          background: rgba(78, 62, 255, 0.1); color: var(--primary);
+          max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .clas-validacao {
+          margin: 16px 28px 0 28px;
+          padding: 12px 16px;
+          border-radius: 12px;
+          font-size: 0.88rem;
+          line-height: 1.5;
+        }
+        .clas-validacao.ok { background: rgba(16, 185, 129, 0.12); color: #10b981; font-weight: 600; }
+        .clas-validacao.erro { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+        .clas-validacao ul { margin: 6px 0 0 18px; padding: 0; }
+        .clas-legenda {
+          padding: 12px 28px 16px 28px;
+          font-size: 0.8rem;
+          color: var(--text-gray);
+          display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
+        }
+        .clas-empty {
+          display: flex; flex-direction: column; align-items: center; text-align: center;
+          padding: 40px 20px; gap: 12px;
+        }
+
         @media (max-width: 1100px) {
           .grid-layout {
             grid-template-columns: 1fr;
@@ -993,6 +1239,10 @@ export function TelaFase() {
           .btn-action { flex: 1; justify-content: center; }
           .hide-mobile { display: none; }
           .analise-header { flex-direction: column; align-items: flex-start; }
+          .clas-header { flex-direction: column; align-items: flex-start; }
+          .clas-membros { padding: 8px 12px 16px 12px; }
+          .clas-validacao { margin: 16px 16px 0 16px; }
+          .clas-legenda { padding: 12px 16px 16px 16px; }
         }
       `}</style>
 
@@ -1018,6 +1268,9 @@ export function TelaFase() {
                   </h2>
                   <p style={{ color: 'var(--text-gray)', fontSize: '1rem', marginTop: '8px', fontWeight: 500 }}>
                     <span style={{color: 'var(--primary)'}}>{fase?.torneioNome}</span> • {fase?.tipoTorneio?.replace('_', ' ')}
+                    {ehClas && (
+                      <span className="clas-tag"><Users size={12} /> Clãs</span>
+                    )}
                   </p>
                 </>
               )}
@@ -1084,6 +1337,11 @@ export function TelaFase() {
               <p className="bracket-cta-text">
                 Esta fase é disputada em formato eliminatório. Acesse a tela de chaveamento interativo para ver os confrontos, atualizar resultados e acompanhar o caminho dos times até a grande final.
               </p>
+              {ehMataMataClas && (
+                <p className="bracket-cta-text" style={{ marginTop: '-1rem' }}>
+                  Torneio dos Clãs: os melhores de cada equipe ficam em lados opostos da chave, em jogos de ida e volta.
+                </p>
+              )}
               
               <div style={{display: 'flex', gap: '16px', flexWrap: 'wrap', justifyContent: 'center'}}>
                 <button 
@@ -1105,12 +1363,214 @@ export function TelaFase() {
             </div>
           ) : (
             <>
+              {ehLigaClas && (
+                <div className="clas-container">
+                  <div className="clas-header">
+                    <div className="clas-header-left">
+                      <div className="clas-header-icon">
+                        <Users size={22} />
+                      </div>
+                      <div>
+                        <div className="clas-header-title">Classificação das Equipes</div>
+                        <div className="clas-header-sub">
+                          Pontos coletivos · as 2 melhores equipes avançam ao mata-mata
+                        </div>
+                      </div>
+                    </div>
+
+                    {podeGerirEquipes && (
+                      <div className="clas-header-actions">
+                        <button className="clas-btn-header" onClick={() => setShowCriarEquipePopup(true)}>
+                          <Plus size={15} /> Nova Equipe
+                        </button>
+                        <button className="clas-btn-header" onClick={() => setShowMembroEquipePopup(true)}>
+                          <UserPlus size={15} /> Add à Equipe
+                        </button>
+                        <button className="clas-btn-header" onClick={() => setShowCapitaoPopup(true)}>
+                          <Crown size={15} color="#FFD700" /> Capitão
+                        </button>
+                        <button
+                          className="clas-btn-header"
+                          onClick={() => validarElencoMutation.mutate()}
+                          disabled={validarElencoMutation.isPending}
+                        >
+                          {validarElencoMutation.isPending ? (
+                            <RefreshCw size={15} className="spin" />
+                          ) : (
+                            <ClipboardCheck size={15} />
+                          )}
+                          Validar elenco
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="clas-body">
+                    {validacaoElenco && (
+                      validacaoElenco.length === 0 ? (
+                        <div className="clas-validacao ok">
+                          Elenco válido: as equipes estão prontas para a geração das rodadas.
+                        </div>
+                      ) : (
+                        <div className="clas-validacao erro">
+                          Ajuste antes de gerar as rodadas:
+                          <ul>
+                            {validacaoElenco.map((msg, i) => (
+                              <li key={i}>{msg}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )
+                    )}
+
+                    {isLoadingTabelao && tabelaoEquipes.length === 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '24px 28px' }}>
+                        {Array(3).fill(0).map((_, i) => (
+                          <div key={i} className="skeleton" style={{ width: '100%', height: '48px' }}></div>
+                        ))}
+                      </div>
+                    ) : tabelaoEquipes.length === 0 ? (
+                      <div className="clas-empty">
+                        <div className="analise-empty-icon">
+                          <Users size={26} />
+                        </div>
+                        <p style={{ fontWeight: 600, color: 'var(--text-dark)', fontSize: '1rem' }}>
+                          Nenhuma equipe com jogadores nesta fase.
+                        </p>
+                        <p style={{ color: 'var(--text-gray)', fontSize: '0.9rem', maxWidth: '420px' }}>
+                          {equipes.length === 0
+                            ? 'Crie as equipes do torneio e depois inclua os jogadores no elenco de cada uma.'
+                            : 'As equipes já existem. Inclua os jogadores da fase no elenco de cada uma.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="clas-table-wrap">
+                        <table className="custom-table">
+                          <thead>
+                            <tr>
+                              <th style={{ width: '60px', textAlign: 'center' }}>#</th>
+                              <th>Equipe</th>
+                              <th style={{ textAlign: 'center' }}>Pts</th>
+                              <th style={{ textAlign: 'center' }}>V</th>
+                              <th className="hide-mobile" style={{ textAlign: 'center' }}>GP</th>
+                              <th style={{ textAlign: 'center' }}>SG</th>
+                              <th className="hide-mobile" style={{ textAlign: 'center' }}>Cartões</th>
+                              <th style={{ width: '40px' }}></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tabelaoEquipes.map((t) => {
+                              const c = t.classificacao;
+                              const resumo = equipePorId.get(c.equipeId);
+                              const aberto = equipeExpandida === c.equipeId;
+                              const capitaoNome =
+                                resumo?.capitaoNome ?? t.membros.find((m) => m.capitao)?.nome ?? '—';
+
+                              return (
+                                <Fragment key={c.equipeId}>
+                                  <tr
+                                    className={`clas-row ${c.posicao <= 2 ? 'clas-row-classificada' : ''}`}
+                                    onClick={() => setEquipeExpandida(aberto ? null : c.equipeId)}
+                                  >
+                                    <td className="clas-pos" style={{ color: c.posicao <= 3 ? 'var(--text-dark)' : 'var(--text-gray)' }}>
+                                      {c.posicao}º
+                                    </td>
+                                    <td>
+                                      <div className="clas-equipe-cell">
+                                        <EquipeAvatar nome={c.nome} imagem={resumo?.imagem} />
+                                        <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                          <span className="clas-equipe-nome">{c.nome}</span>
+                                          <span className="clas-equipe-sub">
+                                            <Crown size={11} color="#f59e0b" /> {capitaoNome} · {t.membros.length} jogadores
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '1.05rem', textAlign: 'center' }}>
+                                      {c.pontos}
+                                    </td>
+                                    <td style={{ textAlign: 'center' }}>{c.vitorias}</td>
+                                    <td className="hide-mobile" style={{ textAlign: 'center' }}>{c.golsPro}</td>
+                                    <td style={{ textAlign: 'center', fontWeight: 700, color: corSaldo(c.saldoGols) }}>
+                                      {formatarSaldo(c.saldoGols)}
+                                    </td>
+                                    <td className="hide-mobile" style={{ textAlign: 'center' }}>{c.cartoes}</td>
+                                    <td>
+                                      <ChevronRight size={18} className={`clas-chevron ${aberto ? 'aberto' : ''}`} />
+                                    </td>
+                                  </tr>
+
+                                  {aberto && (
+                                    <tr className="clas-membros-row">
+                                      <td colSpan={8}>
+                                        <div className="clas-membros">
+                                          <table className="clas-membros-table">
+                                            <thead>
+                                              <tr>
+                                                <th>Jogador</th>
+                                                <th>Clube</th>
+                                                <th>Pts</th>
+                                                <th>J</th>
+                                                <th>V</th>
+                                                <th>E</th>
+                                                <th>D</th>
+                                                <th>SG</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody>
+                                              {t.membros.map((m) => (
+                                                <tr key={m.participacaoId}>
+                                                  <td>
+                                                    <div className="clas-membro-nome">
+                                                      {m.nome}
+                                                      {m.capitao && <Crown size={13} color="#f59e0b" />}
+                                                    </div>
+                                                  </td>
+                                                  <td style={{ color: 'var(--text-gray)' }}>{m.clubeNome}</td>
+                                                  <td style={{ fontWeight: 800, color: 'var(--primary)' }}>{m.pontos}</td>
+                                                  <td>{m.partidasJogadas}</td>
+                                                  <td>{m.vitorias}</td>
+                                                  <td>{m.empates}</td>
+                                                  <td>{m.derrotas}</td>
+                                                  <td style={{ fontWeight: 700, color: corSaldo(m.saldoGols) }}>
+                                                    {formatarSaldo(m.saldoGols)}
+                                                  </td>
+                                                </tr>
+                                              ))}
+                                            </tbody>
+                                          </table>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </Fragment>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    <div className="clas-legenda">
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span className="legend-color" style={{ backgroundColor: '#10b981' }}></span>
+                        Avançam ao mata-mata
+                      </span>
+                      <span>
+                        Desempate: pontos, saldo de gols, gols marcados, vitórias, menos cartões e melhor posição individual na liga.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="table-container">
                 <table className="custom-table">
                   <thead>
                     <tr>
                       <th style={{ width: '60px', textAlign: 'center' }}>#</th>
                       <th>Participante</th>
+                      {ehLigaClas && <th className="hide-mobile">Equipe</th>}
                       <th style={{ textAlign: 'center' }}>Pts</th>
                       <th style={{ textAlign: 'center' }}>J</th>
                       <th style={{ textAlign: 'center' }}>V</th>
@@ -1125,83 +1585,97 @@ export function TelaFase() {
                   <tbody>
                     {isLoadingParticipantes ? renderSkeletons() : (
                       <>
-                        {filteredParticipantes.map((p) => (
-                          <tr
-                            key={p.jogadorClubeId}
-                            style={{ 
-                                borderLeft: (p.zonaCor && p.zonaCor !== '#FFFFFF') ? `6px solid ${p.zonaCor}` : '6px solid transparent',
-                                backgroundColor: (currentUser && p.nomeJogador === currentUser.nome) ? 'rgba(78, 62, 255, 0.05)' : 'transparent'
-                            }}
-                          >
-                            <td style={{ fontWeight: '800', textAlign: 'center', color: (p.posicao <= 3) ? 'var(--text-dark)' : 'var(--text-gray)' }}>
-                                {p.posicao}º
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center' }}>
-                                <img 
-                                    src={p.imagemClube} 
-                                    alt={p.nomeClube} 
-                                    className="clube-img-td" 
-                                    onError={(e) => {
-                                        (e.target as HTMLImageElement).src = 'https://via.placeholder.com/32?text=?';
-                                    }}
-                                />
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                  <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>{p.nomeJogador}</span>
-                                  <span style={{ fontSize: '0.75rem', color: 'var(--text-gray)', fontWeight: 500 }}>{p.nomeClube}</span>
+                        {filteredParticipantes.map((p) => {
+                          const equipeDoJogador = p.id ? equipePorParticipacao.get(p.id) : undefined;
+                          return (
+                            <tr
+                              key={p.jogadorClubeId}
+                              style={{ 
+                                  borderLeft: (p.zonaCor && p.zonaCor !== '#FFFFFF') ? `6px solid ${p.zonaCor}` : '6px solid transparent',
+                                  backgroundColor: (currentUser && p.nomeJogador === currentUser.nome) ? 'rgba(78, 62, 255, 0.05)' : 'transparent'
+                              }}
+                            >
+                              <td style={{ fontWeight: '800', textAlign: 'center', color: (p.posicao <= 3) ? 'var(--text-dark)' : 'var(--text-gray)' }}>
+                                  {p.posicao}º
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center' }}>
+                                  <img 
+                                      src={p.imagemClube} 
+                                      alt={p.nomeClube} 
+                                      className="clube-img-td" 
+                                      onError={(e) => {
+                                          (e.target as HTMLImageElement).src = 'https://via.placeholder.com/32?text=?';
+                                      }}
+                                  />
+                                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>{p.nomeJogador}</span>
+                                    <span style={{ fontSize: '0.75rem', color: 'var(--text-gray)', fontWeight: 500 }}>{p.nomeClube}</span>
+                                  </div>
                                 </div>
-                              </div>
-                            </td>
-                            <td style={{ fontWeight: '800', color: 'var(--primary)', fontSize: '1rem', textAlign: 'center' }}>{p.pontos}</td>
-                            <td style={{ textAlign: 'center' }}>{p.jogos}</td>
-                            <td style={{ textAlign: 'center' }}>{p.vitorias}</td>
-                            <td style={{ textAlign: 'center' }}>{p.empates}</td>
-                            <td style={{ textAlign: 'center' }}>{p.derrotas}</td>
-                            <td className="hide-mobile" style={{ textAlign: 'center' }}>{p.golsPro}</td>
-                            <td className="hide-mobile" style={{ textAlign: 'center' }}>{p.golsContra}</td>
-                            <td style={{ 
-                                fontWeight: '700', 
-                                textAlign: 'center',
-                                color: p.saldoGols > 0 ? '#10b981' : p.saldoGols < 0 ? '#ef4444' : 'var(--text-gray)' 
-                            }}>
-                              {p.saldoGols > 0 ? `+${p.saldoGols}` : p.saldoGols}
-                            </td>
-                            {isAdmin && (
-                                <td style={{ textAlign: 'center' }}>
-                                    <button 
-                                        onClick={() => {
-                                          if(!p.id) {
-                                            alert("ID de participação não encontrado. Tente atualizar a página.");
-                                            return;
-                                          }
-                                          setPunicaoTarget({
-                                            id: p.id,
-                                            nome: p.nomeJogador,
-                                            clube: p.nomeClube
-                                          });
-                                        }}
-                                        title="Punir jogador nesta fase"
-                                        style={{
-                                            background: 'none',
-                                            border: 'none',
-                                            cursor: 'pointer',
-                                            color: '#ef4444',
-                                            padding: '6px',
-                                            borderRadius: '6px',
-                                            transition: 'background 0.2s'
-                                        }}
-                                        onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
-                                        onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
-                                    >
-                                        <Gavel size={18} />
-                                    </button>
+                              </td>
+                              {ehLigaClas && (
+                                <td className="hide-mobile">
+                                  {equipeDoJogador ? (
+                                    <span className="clas-chip-equipe" title={equipeDoJogador.nome}>
+                                      {equipeDoJogador.nome}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: 'var(--text-gray)' }}>—</span>
+                                  )}
                                 </td>
-                            )}
-                          </tr>
-                        ))}
+                              )}
+                              <td style={{ fontWeight: '800', color: 'var(--primary)', fontSize: '1rem', textAlign: 'center' }}>{p.pontos}</td>
+                              <td style={{ textAlign: 'center' }}>{p.jogos}</td>
+                              <td style={{ textAlign: 'center' }}>{p.vitorias}</td>
+                              <td style={{ textAlign: 'center' }}>{p.empates}</td>
+                              <td style={{ textAlign: 'center' }}>{p.derrotas}</td>
+                              <td className="hide-mobile" style={{ textAlign: 'center' }}>{p.golsPro}</td>
+                              <td className="hide-mobile" style={{ textAlign: 'center' }}>{p.golsContra}</td>
+                              <td style={{ 
+                                  fontWeight: '700', 
+                                  textAlign: 'center',
+                                  color: p.saldoGols > 0 ? '#10b981' : p.saldoGols < 0 ? '#ef4444' : 'var(--text-gray)' 
+                              }}>
+                                {p.saldoGols > 0 ? `+${p.saldoGols}` : p.saldoGols}
+                              </td>
+                              {isAdmin && (
+                                  <td style={{ textAlign: 'center' }}>
+                                      <button 
+                                          onClick={() => {
+                                            if(!p.id) {
+                                              alert("ID de participação não encontrado. Tente atualizar a página.");
+                                              return;
+                                            }
+                                            setPunicaoTarget({
+                                              id: p.id,
+                                              nome: p.nomeJogador,
+                                              clube: p.nomeClube
+                                            });
+                                          }}
+                                          title="Punir jogador nesta fase"
+                                          style={{
+                                              background: 'none',
+                                              border: 'none',
+                                              cursor: 'pointer',
+                                              color: '#ef4444',
+                                              padding: '6px',
+                                              borderRadius: '6px',
+                                              transition: 'background 0.2s'
+                                          }}
+                                          onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
+                                          onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
+                                      >
+                                          <Gavel size={18} />
+                                      </button>
+                                  </td>
+                              )}
+                            </tr>
+                          );
+                        })}
                         {filteredParticipantes.length === 0 && !isLoadingParticipantes && (
                           <tr>
-                            <td colSpan={isAdmin ? 11 : 10} style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-gray)' }}>
+                            <td colSpan={colunasTabela} style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-gray)' }}>
                               <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px'}}>
                                 <div style={{background: 'var(--hover-bg)', padding: '20px', borderRadius: '50%'}}>
                                     <AlertCircle size={40} style={{ opacity: 0.5 }} />
@@ -1532,6 +2006,33 @@ export function TelaFase() {
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['participantes-fase', faseId] });
           }}
+        />
+      )}
+
+      {showCriarEquipePopup && (
+        <PopupCriarEquipe
+          torneioId={torneioId || ''}
+          onClose={() => setShowCriarEquipePopup(false)}
+          onSuccess={aposAlterarEquipes}
+        />
+      )}
+
+      {showMembroEquipePopup && (
+        <PopupAdicionarMembroEquipe
+          faseId={faseId || ''}
+          equipes={equipes}
+          candidatos={candidatosSemEquipe}
+          onClose={() => setShowMembroEquipePopup(false)}
+          onSuccess={aposAlterarEquipes}
+        />
+      )}
+
+      {showCapitaoPopup && (
+        <PopupDefinirCapitao
+          equipes={equipes}
+          membrosPorEquipe={membrosPorEquipe}
+          onClose={() => setShowCapitaoPopup(false)}
+          onSuccess={aposAlterarEquipes}
         />
       )}
     </DashboardLayout>

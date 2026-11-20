@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { X, Layers, AlertCircle } from 'lucide-react';
 import { API } from '../services/api';
+import { extrairErro } from '../utils/extrairErro';
 import './PopupNovaFase.css';
+import './PopupEquipe.css';
 
 interface PopupNovaFaseProps {
   onClose: () => void;
@@ -29,7 +31,8 @@ const ALGORITMO_LIGA_OPTIONS = [
   { value: 'TODOS_CONTRA_TODOS_UNICO', label: 'Todos contra Todos (Turno Único)' },
   { value: 'FASE_GRUPOS', label: 'Fase de Grupos' },
   { value: 'SISTEMA_SUICO', label: 'Sistema Suíço' },
-  { value: 'ALEATORIO_BALANCEADO', label: 'Aleatório Balanceado (Novo Formato UCL)' }
+  { value: 'ALEATORIO_BALANCEADO', label: 'Aleatório Balanceado (Novo Formato UCL)' },
+  { value: 'TORNEIO_CLAS', label: 'Torneio dos Clãs (Liga por Equipes)' }
 ];
 
 const ALGORITMO_MATA_MATA_OPTIONS = [
@@ -38,7 +41,8 @@ const ALGORITMO_MATA_MATA_OPTIONS = [
   { value: 'SORTEIO_DIRIGIDO', label: 'Sorteio Dirigido (Potes A e B)' },
   { value: 'POTES_MANUAIS', label: 'Potes Manuais (Definido por Grupo)' },
   { value: 'COPA_REAL_DDO', label: 'Copa Real DDO (Elite/Inter/Resto)' },
-  { value: 'COPA_LIGA', label: 'Copa da Liga DDO' }
+  { value: 'COPA_LIGA', label: 'Copa da Liga DDO' },
+  { value: 'TORNEIO_CLAS', label: 'Torneio dos Clãs (Mata-Mata por Equipes)' }
 ];
 
 export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps) {
@@ -60,6 +64,11 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
     maxJogosEmCasa: 3
   });
 
+  const ehLigaClas =
+    formData.tipoTorneio === 'PONTOS_CORRIDOS' && formData.algoritmoLiga === 'TORNEIO_CLAS';
+  const ehMataMataClas =
+    formData.tipoTorneio === 'MATA_MATA' && formData.algoritmoMataMata === 'TORNEIO_CLAS';
+
   const handleClose = () => {
     setFadeout(true);
     setTimeout(() => {
@@ -80,6 +89,18 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
           [name]: value,
           faseInicialMataMata: 'OITAVAS'
         }));
+      } else if (name === 'algoritmoMataMata' && value === 'TORNEIO_CLAS') {
+        setFormData(prev => ({
+          ...prev,
+          [name]: value,
+          temJogoVolta: true
+        }));
+      } else if (name === 'algoritmoLiga' && value === 'TORNEIO_CLAS') {
+        setFormData(prev => {
+          const atual = Number(prev.numeroRodadas) || 2;
+          const par = Math.max(2, atual % 2 === 0 ? atual : atual + 1);
+          return { ...prev, [name]: value, numeroRodadas: par };
+        });
       } else {
         setFormData(prev => ({ ...prev, [name]: value }));
       }
@@ -93,6 +114,14 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
     if (!torneioId) {
       setError("Torneio não identificado.");
       return;
+    }
+
+    if (ehLigaClas) {
+      const rodadas = Number(formData.numeroRodadas);
+      if (!Number.isInteger(rodadas) || rodadas < 2 || rodadas % 2 !== 0) {
+        setError("No Torneio dos Clãs o número de rodadas deve ser PAR e no mínimo 2.");
+        return;
+      }
     }
 
     setLoading(true);
@@ -109,7 +138,7 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
           algoritmoLiga: formData.algoritmoLiga
         } : {
           faseInicialMataMata: formData.faseInicialMataMata,
-          temJogoVolta: formData.temJogoVolta,
+          temJogoVolta: ehMataMataClas ? true : formData.temJogoVolta,
           finalJogoUnico: formData.finalJogoUnico,
           algoritmoMataMata: formData.algoritmoMataMata
         })
@@ -118,8 +147,8 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
       await API.post('/fase-torneio/criar', payload);
       onSubmit();
       handleClose();
-    } catch (err: any) {
-      setError(err.response?.data?.error || "Erro ao criar fase.");
+    } catch (err) {
+      setError(extrairErro(err, "Erro ao criar fase."));
     } finally {
       setLoading(false);
     }
@@ -197,6 +226,11 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
                     ))}
                   </select>
+                  {ehLigaClas && (
+                    <p className="eq-hint">
+                      Cada jogador enfrenta adversários de outras equipes, sem repetir confronto, com metade dos jogos em casa e metade fora. Os pontos somam no jogador e na equipe.
+                    </p>
+                  )}
                 </div>
                 <div className="form-row-split">
                   <div className="form-group">
@@ -205,21 +239,29 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
                       className="nf-input"
                       type="number"
                       name="numeroRodadas"
-                      min="1"
+                      min={ehLigaClas ? 2 : 1}
+                      step={ehLigaClas ? 2 : 1}
                       value={formData.numeroRodadas}
                       onChange={handleChange}
                     />
+                    {ehLigaClas && (
+                      <p className="eq-hint">
+                        Deve ser PAR, no mínimo 2 e no máximo metade do total de jogadores (ex.: 16 jogadores → até 8 rodadas).
+                      </p>
+                    )}
                   </div>
-                  <div className="form-group">
-                    <label>Limite Casa</label>
-                    <input
-                      className="nf-input"
-                      type="number"
-                      name="maxJogosEmCasa"
-                      value={formData.maxJogosEmCasa}
-                      onChange={handleChange}
-                    />
-                  </div>
+                  {!ehLigaClas && (
+                    <div className="form-group">
+                      <label>Limite Casa</label>
+                      <input
+                        className="nf-input"
+                        type="number"
+                        name="maxJogosEmCasa"
+                        value={formData.maxJogosEmCasa}
+                        onChange={handleChange}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -256,14 +298,21 @@ export default function PopupNovaFase({ onClose, onSubmit }: PopupNovaFaseProps)
                   </div>
                 </div>
 
+                {ehMataMataClas && (
+                  <p className="eq-hint" style={{ marginBottom: 12 }}>
+                    Avançam as 2 melhores equipes da liga. A fase inicial deve ser igual ao dobro de jogadores por equipe (ex.: 8 por equipe = Oitavas). Os melhores colocados ficam em lados opostos da chave, o pior ranqueado manda a ida e o melhor manda a volta.
+                  </p>
+                )}
+
                 <div className="form-row-split-checkboxes">
                   <div className="form-group checkbox-group">
                     <label className="nf-checkbox-label">
                       <input
                         type="checkbox"
                         name="temJogoVolta"
-                        checked={formData.temJogoVolta}
+                        checked={ehMataMataClas ? true : formData.temJogoVolta}
                         onChange={handleChange}
+                        disabled={ehMataMataClas}
                       />
                       Ida e Volta
                     </label>

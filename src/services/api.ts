@@ -1,4 +1,4 @@
-import axios, { type AxiosRequestConfig, type AxiosError } from 'axios';
+import axios, { type AxiosRequestConfig, type AxiosError, type AxiosResponse } from 'axios';
 
 const SERVERS = [
   'https://torneios-ddo-back-osyf.onrender.com',
@@ -158,48 +158,45 @@ function shouldSwitchServer(error: AxiosError) {
 }
 
 export const API = {
-  get(endpoint: string, config?: AxiosRequestConfig) {
-    return axiosInstance.get(endpoint, config);
+  get<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return axiosInstance.get<T>(endpoint, config);
   },
-  post(endpoint: string, data?: any, config?: AxiosRequestConfig) {
-    return axiosInstance.post(endpoint, data, config);
+  post<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return axiosInstance.post<T>(endpoint, data, config);
   },
-  put(endpoint: string, data?: any, config?: AxiosRequestConfig) {
-    return axiosInstance.put(endpoint, data, config);
+  put<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return axiosInstance.put<T>(endpoint, data, config);
   },
-  delete(endpoint: string, config?: AxiosRequestConfig) {
-    return axiosInstance.delete(endpoint, config);
+  delete<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return axiosInstance.delete<T>(endpoint, config);
   },
-  patch(endpoint: string, data?: any, config?: AxiosRequestConfig) {
-    return axiosInstance.patch(endpoint, data, config);
+  patch<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return axiosInstance.patch<T>(endpoint, data, config);
   }
 };
 
 export const API_SECUNDARIA = {
-    get(endpoint: string, config?: AxiosRequestConfig) {
-        return microserviceInstance.get(endpoint, config);
-    },
-    post(endpoint: string, data?: any, config?: AxiosRequestConfig) {
-        return microserviceInstance.post(endpoint, data, config);
-    },
-    put(endpoint: string, data?: any, config?: AxiosRequestConfig) {
-        return microserviceInstance.put(endpoint, data, config);
-    },
-    delete(endpoint: string, config?: AxiosRequestConfig) {
-        return microserviceInstance.delete(endpoint, config);
-    }
+  get<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return microserviceInstance.get<T>(endpoint, config);
+  },
+  post<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return microserviceInstance.post<T>(endpoint, data, config);
+  },
+  put<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return microserviceInstance.put<T>(endpoint, data, config);
+  },
+  delete<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return microserviceInstance.delete<T>(endpoint, config);
+  }
 };
 
-// Microsserviço de análise/probabilidades de torneios (Python/FastAPI).
-// Uso esperado: GET /fases/{faseId}/analise, POST /fases/{faseId}/sync,
-// POST /fases/{faseId}/eventos/partida-finalizada.
 export const API_ANALISE = {
-    get(endpoint: string, config?: AxiosRequestConfig) {
-        return analiseInstance.get(endpoint, config);
-    },
-    post(endpoint: string, data?: any, config?: AxiosRequestConfig) {
-        return analiseInstance.post(endpoint, data, config);
-    }
+  get<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return analiseInstance.get<T>(endpoint, config);
+  },
+  post<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    return analiseInstance.post<T>(endpoint, data, config);
+  }
 };
 
 // Usado pelo useLeilaoSocket para abrir o WS no mesmo servidor que o axios
