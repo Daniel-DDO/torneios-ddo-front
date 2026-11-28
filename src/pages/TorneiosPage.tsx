@@ -1024,7 +1024,7 @@ export function TorneiosPage() {
                 alignItems: 'center',
                 gap: '16px',
                 padding: '20px',
-                marginBottom: '40px',
+                marginBottom: '16px',
                 cursor: 'pointer',
                 borderLeft: '4px solid var(--success)',
               }}
@@ -1050,6 +1050,46 @@ export function TorneiosPage() {
                 </h4>
                 <p style={{ fontSize: '0.9rem', color: 'var(--text-gray)' }}>
                   Simule, solicite e acompanhe suas parcelas.
+                </p>
+              </div>
+              <ChevronRight size={20} color="var(--text-gray)" />
+            </div>
+          )}
+
+          {currentUser && (
+            <div
+              className="tp-card"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '16px',
+                padding: '20px',
+                marginBottom: '40px',
+                cursor: 'pointer',
+                borderLeft: '4px solid var(--primary)',
+              }}
+              onClick={() => navigate(`/jogador/${currentUser.id}/amistosos`)}
+            >
+              <div
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '12px',
+                  background: 'rgba(78, 62, 255, 0.1)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Gamepad2 size={24} color="var(--primary)" />
+              </div>
+              <div style={{ flex: 1 }}>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-dark)', marginBottom: '4px' }}>
+                  Meus Amistosos
+                </h4>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-gray)' }}>
+                  Veja seus amistosos jogados e agendados.
                 </p>
               </div>
               <ChevronRight size={20} color="var(--text-gray)" />

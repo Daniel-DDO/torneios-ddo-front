@@ -12,6 +12,7 @@ import {
   DollarSign,
   TrendingUp,
   ShieldAlert,
+  Users,
 } from 'lucide-react';
 import '../styles/TorneiosPage.css';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -46,6 +47,11 @@ export function TelaAdmin() {
   const ehProprietario = currentUser?.cargo === 'PROPRIETARIO';
 
   const podeAdvertir = currentUser && ['DIRETOR', 'PROPRIETARIO'].includes(currentUser.cargo);
+
+  // Criar amistosos é só DIRETOR e PROPRIETARIO. O card aparece para todo cargo
+  // administrativo porque registrar/corrigir resultado também é permitido ao ADMINISTRADOR
+  // (dentro da tela, o botão de criar só aparece para quem pode).
+  const podeCriarAmistoso = currentUser && ['DIRETOR', 'PROPRIETARIO'].includes(currentUser.cargo);
 
   if (!isAdmin) {
     return <LoadingSpinner isLoading={true} />;
@@ -199,6 +205,16 @@ export function TelaAdmin() {
                 <p className="action-desc">Advirta jogadores, analise recursos e desfaça advertências</p>
             </div>
           )}
+
+          <div className="action-card" onClick={() => navigate('/admin/amistosos')}>
+              <div className="action-icon"><Users size={40} /></div>
+              <h4 className="action-title">Amistosos</h4>
+              <p className="action-desc">
+                {podeCriarAmistoso
+                  ? 'Crie amistosos, registre e corrija os resultados'
+                  : 'Registre e corrija os resultados dos amistosos'}
+              </p>
+          </div>
 
         </div>
       </>

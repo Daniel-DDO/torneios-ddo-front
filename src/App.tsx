@@ -52,6 +52,8 @@ import { TelaAdvertenciasAdmin } from './pages/TelaAdvertenciasAdmin';
 import { TelaAdvertenciasJogador } from './pages/TelaAdvertenciasJogador';
 import { TelaRankingTitulos } from './pages/TelaRankingTitulos';
 import { TelaTransacoesPublicas } from './pages/TelaTransacoesPublicas';
+import { TelaAmistosos } from './pages/TelaAmistosos';
+import { TelaAmistososAdmin } from './pages/TelaAmistososAdmin';
 
 
 import './App.css';
@@ -87,6 +89,7 @@ function App() {
             <Route path="/jogador/:id" element={<TelaPerfilJogador />} />
             <Route path="/jogador/:id/premios" element={<TelaPremiosJogadorSelecionado />} />
             <Route path="/jogador/:id/partidas" element={<TelaPartidasJogador />} />
+            <Route path="/jogador/:id/amistosos" element={<TelaAmistosos />} />
             <Route path="/temporadas" element={<TelaTemporadas />} />
             <Route path="/noticias/:noticiaId" element={<TelaNoticiaSelecionada />} />
             <Route path="/:temporadaId/torneios" element={<TelaTorneios />} />
@@ -122,6 +125,7 @@ function App() {
             <Route path="/jogador/:id/disponibilidade" element={<TelaDisponibilidade />} />
             <Route path="/jogador/:id/advertencias" element={<TelaAdvertenciasJogador />} />
             <Route path="/admin/advertencias" element={<TelaAdvertenciasAdmin />} />
+            <Route path="/admin/amistosos" element={<TelaAmistososAdmin />} />
             <Route path="/ranking-titulos" element={<TelaRankingTitulos />} />
             <Route path="/transacoes" element={<TelaTransacoesPublicas />} />
           </Routes>
