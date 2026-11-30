@@ -5,7 +5,7 @@ import {
     Trophy, Shield, Wallet, ArrowLeft, Gamepad2,
     CheckCircle, Clock, Award, BarChart3, Target,
   Flag, Ban, TrendingUp, Info, FileText, Star, Swords, Activity, Skull,
-  Pencil, Home, Plane, CalendarClock, Sparkles, ShieldCheck, Zap
+  Pencil, Home, Plane, CalendarClock, Sparkles, ShieldCheck, Zap, Flame, Hourglass
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { API } from '../services/api';
@@ -195,6 +195,60 @@ interface RadarComparacaoResponse {
   jogador2: RadarJogadorData | null;
 }
 
+interface SequenciaInfo { recorde: number; atual: number; emAndamento: boolean; }
+
+interface ClubeDesempenho {
+  clubeId: string;
+  nome: string;
+  imagem: string | null;
+  jogos: number;
+  vitorias: number;
+  empates: number;
+  derrotas: number;
+  golsPro: number;
+  golsContra: number;
+  saldoGols: number;
+  aproveitamento: number;
+}
+
+interface PartidaRecorde {
+  partidaId: string;
+  dataHora: string | null;
+  torneioNome: string | null;
+  jogadorMandante: boolean;
+  nomeMandante: string | null;
+  clubeMandante: string | null;
+  imagemClubeMandante: string | null;
+  golsMandante: number;
+  nomeVisitante: string | null;
+  clubeVisitante: string | null;
+  imagemClubeVisitante: string | null;
+  golsVisitante: number;
+  diferenca: number;
+  goleada: boolean;
+}
+
+interface InsightsJogador {
+  possuiPartidas: boolean;
+  partidasConsideradas: number;
+  sequencias: {
+    vitorias: SequenciaInfo;
+    invencibilidade: SequenciaInfo;
+    jejumVitorias: SequenciaInfo;
+  };
+  clubes: {
+    totalClubesDistintos: number;
+    minimoJogosRendimento: number;
+    maisUsados: ClubeDesempenho[];
+    melhoresRendimentos: ClubeDesempenho[];
+  };
+  recordes: {
+    maiorGoleadaAplicada: PartidaRecorde | null;
+    maiorGoleadaSofrida: PartidaRecorde | null;
+    partidaMaisGols: PartidaRecorde | null;
+  };
+}
+
 const fetchPlayerRadarService = async (playerId: string): Promise<RadarComparacaoResponse | null> => {
     try {
         const response = await API.get(`/jogador/radar`, { params: { id1: playerId } });
@@ -304,6 +358,108 @@ const fetchPlayerService = async (playerId: string): Promise<Player> => {
     return ((data && (data as any).data) ? (data as any).data : data) as Player;
 };
 
+const fetchPlayerInsightsService = async (playerId: string): Promise<InsightsJogador | null> => {
+    try {
+        const response = await API.get(`/jogador/${playerId}/insights`);
+        return response.data;
+    } catch (error) {
+        return null;
+    }
+};
+
+const formatarDataCurta = (iso: string | null) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? null : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+function SequenciaTile({ titulo, icone, cor, seq, unidade, textoZero }: {
+  titulo: string;
+  icone: React.ReactNode;
+  cor: string;
+  seq: SequenciaInfo;
+  unidade: string;
+  textoZero: string;
+}) {
+  return (
+    <div className="seq-tile" style={{ borderTopColor: cor }}>
+      <div className="seq-tile-title" style={{ color: cor }}>{icone} {titulo}</div>
+      {seq.recorde === 0 ? (
+        <div className="seq-tile-zero">{textoZero}</div>
+      ) : (
+        <>
+          <div className="seq-tile-val">{seq.recorde}<span> {unidade}{seq.recorde === 1 ? '' : 's'}</span></div>
+          <div className="seq-tile-sub">
+            {seq.emAndamento
+              ? <span className="seq-live">Em andamento</span>
+              : <>Atual: <strong>{seq.atual}</strong></>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ClubeLinha({ clube, destaque }: { clube: ClubeDesempenho; destaque: 'jogos' | 'aproveitamento' }) {
+  return (
+    <div className="clube-linha">
+      {clube.imagem ? (
+        <img src={clube.imagem} alt={clube.nome} className="clube-linha-img" />
+      ) : (
+        <div className="clube-linha-img clube-linha-fallback"><Shield size={16} /></div>
+      )}
+      <div className="clube-linha-info">
+        <span className="clube-linha-nome">{clube.nome}</span>
+        <span className="clube-linha-sub">
+          {clube.jogos} {clube.jogos === 1 ? 'jogo' : 'jogos'} · {clube.vitorias}V {clube.empates}E {clube.derrotas}D
+        </span>
+      </div>
+      <div className="clube-linha-valor">
+        {destaque === 'jogos' ? clube.jogos : `${clube.aproveitamento.toFixed(1)}%`}
+      </div>
+    </div>
+  );
+}
+
+function RecordeCard({ titulo, icone, cor, partida, vazio }: {
+  titulo: string;
+  icone: React.ReactNode;
+  cor: string;
+  partida: PartidaRecorde | null;
+  vazio: string;
+}) {
+  const data = partida ? formatarDataCurta(partida.dataHora) : null;
+  return (
+    <div className="rec-card" style={{ borderTopColor: cor }}>
+      <div className="rec-card-title" style={{ color: cor }}>{icone} {titulo}</div>
+      {!partida ? (
+        <div className="rec-card-vazio">{vazio}</div>
+      ) : (
+        <>
+          <div className="rec-match">
+            <div className={`rec-lado ${partida.jogadorMandante ? 'rec-lado-jogador' : ''}`}>
+              {partida.imagemClubeMandante && <img src={partida.imagemClubeMandante} alt="" className="rec-lado-img" />}
+              <span className="rec-lado-nome">{partida.nomeMandante || '—'}</span>
+              <span className="rec-lado-clube">{partida.clubeMandante || ''}</span>
+            </div>
+            <div className="rec-placar">{partida.golsMandante} x {partida.golsVisitante}</div>
+            <div className={`rec-lado ${!partida.jogadorMandante ? 'rec-lado-jogador' : ''}`}>
+              {partida.imagemClubeVisitante && <img src={partida.imagemClubeVisitante} alt="" className="rec-lado-img" />}
+              <span className="rec-lado-nome">{partida.nomeVisitante || '—'}</span>
+              <span className="rec-lado-clube">{partida.clubeVisitante || ''}</span>
+            </div>
+          </div>
+          {(partida.torneioNome || data) && (
+            <div className="rec-footer">
+              {[partida.torneioNome, data].filter(Boolean).join(' • ')}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TelaPerfilJogador() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -398,6 +554,14 @@ useEffect(() => {
       });
       return map;
   }, [insigniasDefinitions]);
+
+  const { data: insights, isLoading: isLoadingInsights } = useQuery<InsightsJogador | null>({
+    queryKey: ['playerInsights', id],
+    queryFn: () => fetchPlayerInsightsService(id!),
+    enabled: !!id,
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 30,
+  });
 
   const getPlayerAvatar = () => {
         return getAvatarUrl(player?.imagem);
@@ -1844,6 +2008,64 @@ useEffect(() => {
             text-align: right;
         }
 
+                .ins-section-label {
+            font-size: 0.75rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-gray);
+            margin: 22px 0 12px 0;
+        }
+        .ins-section-label:first-of-type { margin-top: 0; }
+        .ins-note { font-size: 0.82rem; color: var(--text-gray); padding: 8px 2px; line-height: 1.4; }
+
+        .seq-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        .seq-tile {
+            background: var(--hover-bg);
+            border: 1px solid var(--border-color);
+            border-top: 4px solid var(--border-color);
+            border-radius: 14px;
+            padding: 16px;
+        }
+        .seq-tile-title { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; margin-bottom: 10px; }
+        .seq-tile-val { font-size: 2rem; font-weight: 800; color: var(--text-dark); line-height: 1; }
+        .seq-tile-val span { font-size: 0.85rem; font-weight: 600; color: var(--text-gray); }
+        .seq-tile-zero { font-size: 0.9rem; font-weight: 600; color: var(--text-gray); padding: 6px 0; }
+        .seq-tile-sub { margin-top: 8px; font-size: 0.78rem; color: var(--text-gray); }
+        .seq-live { background: rgba(16, 185, 129, 0.15); color: #10b981; padding: 2px 8px; border-radius: 20px; font-weight: 800; font-size: 0.7rem; text-transform: uppercase; }
+
+        .clubes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .clubes-col-title { font-size: 0.8rem; font-weight: 700; color: var(--text-dark); margin-bottom: 8px; }
+        .clube-linha {
+            display: flex; align-items: center; gap: 12px;
+            background: var(--hover-bg); border: 1px solid var(--border-color);
+            border-radius: 12px; padding: 10px 14px; margin-bottom: 8px;
+        }
+        .clube-linha-img { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
+        .clube-linha-fallback { display: flex; align-items: center; justify-content: center; color: var(--text-gray); }
+        .clube-linha-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+        .clube-linha-nome { font-weight: 700; font-size: 0.9rem; color: var(--text-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .clube-linha-sub { font-size: 0.72rem; color: var(--text-gray); }
+        .clube-linha-valor { font-weight: 800; font-size: 1.1rem; color: var(--primary); flex-shrink: 0; }
+
+        .rec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        .rec-card {
+            background: var(--hover-bg); border: 1px solid var(--border-color);
+            border-top: 4px solid var(--border-color); border-radius: 14px; padding: 16px;
+            display: flex; flex-direction: column;
+        }
+        .rec-card-title { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; margin-bottom: 12px; }
+        .rec-card-vazio { font-size: 0.9rem; font-weight: 600; color: var(--text-gray); padding: 10px 0; }
+        .rec-match { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+        .rec-lado { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; opacity: 0.75; }
+        .rec-lado-jogador { opacity: 1; }
+        .rec-lado-jogador .rec-lado-nome { color: var(--primary); }
+        .rec-lado-img { width: 34px; height: 34px; object-fit: contain; margin-bottom: 4px; }
+        .rec-lado-nome { font-weight: 700; font-size: 0.8rem; color: var(--text-dark); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rec-lado-clube { font-size: 0.68rem; color: var(--text-gray); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rec-placar { font-size: 1.5rem; font-weight: 800; color: var(--text-dark); white-space: nowrap; }
+        .rec-footer { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border-color); font-size: 0.72rem; color: var(--text-gray); text-align: center; }
+
         @media (max-width: 768px) {
             .profile-hero { padding: 24px; }
             .hero-body { flex-direction: column; text-align: center; gap: 20px; }
@@ -2689,6 +2911,118 @@ useEffect(() => {
                                     <div className="style-partidas-note">Baseado em {estilo.partidasConsideradas} partidas</div>
                                 </div>
                             </div>
+                        )}
+                    </div>
+
+                                        {/* ===== Sequências, Clubes e Recordes ===== */}
+                    <div className="card-box" style={{ marginTop: '24px' }}>
+                        <div className="card-header">
+                            <div className="card-title"><Flame size={20} style={{ color: '#f97316' }} /> Sequências, Clubes e Recordes</div>
+                            {insights?.possuiPartidas && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--text-gray)' }}>
+                                    Base: {insights.partidasConsideradas} {insights.partidasConsideradas === 1 ? 'partida' : 'partidas'}
+                                </span>
+                            )}
+                        </div>
+
+                        {isLoadingInsights ? (
+                            <div className="insight-loading">
+                                <div className="spin-dot"></div>
+                                Calculando sequências e recordes...
+                            </div>
+                        ) : !insights ? (
+                            <div className="insight-empty">Não foi possível carregar estes dados agora.</div>
+                        ) : !insights.possuiPartidas ? (
+                            <div className="insight-empty">Este jogador ainda não realizou partidas.</div>
+                        ) : (
+                            <>
+                                <div className="ins-section-label">Sequências</div>
+                                <div className="seq-grid">
+                                    <SequenciaTile
+                                        titulo="Maior sequência de vitórias"
+                                        icone={<Flame size={14} />}
+                                        cor="#10b981"
+                                        seq={insights.sequencias.vitorias}
+                                        unidade="vitória"
+                                        textoZero="Ainda sem vitórias"
+                                    />
+                                    <SequenciaTile
+                                        titulo="Maior invencibilidade"
+                                        icone={<ShieldCheck size={14} />}
+                                        cor="#3b82f6"
+                                        seq={insights.sequencias.invencibilidade}
+                                        unidade="jogo"
+                                        textoZero="Ainda sem jogos invictos"
+                                    />
+                                    <SequenciaTile
+                                        titulo="Maior jejum de vitórias"
+                                        icone={<Hourglass size={14} />}
+                                        cor="#ef4444"
+                                        seq={insights.sequencias.jejumVitorias}
+                                        unidade="jogo"
+                                        textoZero="Nunca ficou sem vencer"
+                                    />
+                                </div>
+
+                                <div className="ins-section-label">Clubes</div>
+                                {insights.clubes.totalClubesDistintos === 1 ? (
+                                    <>
+                                        <ClubeLinha clube={insights.clubes.maisUsados[0]} destaque="jogos" />
+                                        <div className="ins-note">
+                                            Jogou até agora com um único clube
+                                            {insights.clubes.maisUsados[0].jogos < insights.clubes.minimoJogosRendimento
+                                                ? '.'
+                                                : `, com ${insights.clubes.maisUsados[0].aproveitamento.toFixed(1)}% de aproveitamento.`}
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="clubes-grid">
+                                        <div>
+                                            <div className="clubes-col-title">Mais usados</div>
+                                            {insights.clubes.maisUsados.map((c) => (
+                                                <ClubeLinha key={c.clubeId} clube={c} destaque="jogos" />
+                                            ))}
+                                        </div>
+                                        <div>
+                                            <div className="clubes-col-title">Melhor rendimento</div>
+                                            {insights.clubes.melhoresRendimentos.length === 0 ? (
+                                                <div className="ins-note">
+                                                    Nenhum clube com pelo menos {insights.clubes.minimoJogosRendimento} jogos ainda.
+                                                </div>
+                                            ) : (
+                                                insights.clubes.melhoresRendimentos.map((c) => (
+                                                    <ClubeLinha key={c.clubeId} clube={c} destaque="aproveitamento" />
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="ins-section-label">Recordes</div>
+                                <div className="rec-grid">
+                                    <RecordeCard
+                                        titulo={insights.recordes.maiorGoleadaAplicada?.goleada ? 'Maior goleada aplicada' : 'Maior vitória'}
+                                        icone={<Trophy size={14} />}
+                                        cor="#10b981"
+                                        partida={insights.recordes.maiorGoleadaAplicada}
+                                        vazio="Ainda sem vitórias."
+                                    />
+                                    <RecordeCard
+                                        titulo={insights.recordes.maiorGoleadaSofrida?.goleada ? 'Maior goleada sofrida' : 'Maior derrota'}
+                                        icone={<Skull size={14} />}
+                                        cor="#ef4444"
+                                        partida={insights.recordes.maiorGoleadaSofrida}
+                                        vazio="Nunca perdeu uma partida."
+                                    />
+                                    <RecordeCard
+                                        titulo="Partida com mais gols"
+                                        icone={<Activity size={14} />}
+                                        cor="#f59e0b"
+                                        partida={insights.recordes.partidaMaisGols}
+                                        vazio="Sem dados."
+                                    />
+                                </div>
+                            </>
                         )}
                     </div>
 

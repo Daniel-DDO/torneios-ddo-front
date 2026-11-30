@@ -369,3 +369,162 @@ body.dark-mode {
     font-size: 0.75rem;
     color: var(--pp-text-secondary);
 }
+
+/* --- POTES MANUAIS --- */
+
+.potes-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.potes-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--pp-border);
+    background-color: var(--pp-input-bg);
+    color: var(--pp-text-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.potes-tool-btn:hover:not(:disabled) {
+    border-color: var(--pp-input-focus-border);
+    color: var(--pp-input-focus-border);
+}
+
+.potes-tool-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.potes-counter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.potes-counter span {
+    padding: 4px 12px;
+    border-radius: 20px;
+}
+
+.potes-counter-a { background: rgba(37, 99, 235, 0.15); color: #2563eb; }
+.potes-counter-b { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+.potes-counter-none { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
+
+.pote-section {
+    margin-bottom: 16px;
+}
+
+.pote-section-title {
+    font-size: 0.9rem;
+    font-weight: 800;
+    margin: 0 0 8px 0;
+    padding-left: 10px;
+    border-left: 4px solid var(--pp-border);
+    text-align: left;
+}
+
+.pote-title-a { border-left-color: #2563eb; color: #2563eb; }
+.pote-title-b { border-left-color: #f59e0b; color: #f59e0b; }
+.pote-title-none { border-left-color: #ef4444; color: #ef4444; }
+
+.pote-empty {
+    font-size: 0.8rem;
+    color: var(--pp-text-secondary);
+    text-align: left;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px dashed var(--pp-border);
+    border-radius: 10px;
+}
+
+.pote-item {
+    gap: 0;
+}
+
+.pote-item-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.pote-item-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: 10px;
+    flex-shrink: 0;
+}
+
+.pote-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--pp-border);
+    background-color: transparent;
+    color: var(--pp-text-secondary);
+    font-weight: 800;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.pote-btn:hover:not(:disabled) {
+    border-color: var(--pp-input-focus-border);
+    color: var(--pp-input-focus-border);
+}
+
+.pote-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.pote-btn.ativo-a {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: white;
+}
+
+.pote-btn.ativo-b {
+    background: #f59e0b;
+    border-color: #f59e0b;
+    color: white;
+}
+
+.potes-validacao {
+    color: #d63031;
+    background-color: rgba(214, 48, 49, 0.1);
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    border: 1px solid rgba(214, 48, 49, 0.2);
+    text-align: left;
+}
+
+.footer-potes-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.footer-potes-actions .submit-season-btn {
+    flex: 1;
+}
+
+.footer-potes-actions .btn-voltar-potes {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 14px 20px;
+    background: var(--pp-btn-close-bg);
+    color: var(--pp-btn-close-text);
+    box-shadow: none;
+}
