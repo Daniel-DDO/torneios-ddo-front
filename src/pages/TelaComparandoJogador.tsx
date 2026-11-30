@@ -23,6 +23,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { useAppContext } from '../context/AppContext';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, ResponsiveContainer, Legend } from 'recharts';
+import { ComparacaoExtras } from '../components/ComparacaoExtras';
 
 interface CasaForaStats {
   jogadorId: string;
@@ -912,6 +913,13 @@ export function TelaComparandoJogador() {
                           ))}
                       </div>
                   </div>
+
+                <ComparacaoExtras
+                    id1={comparacao.jogador1.id}
+                    id2={comparacao.jogador2.id}
+                    nome1={comparacao.jogador1.nome}
+                    nome2={comparacao.jogador2.nome}
+                  />
 
                   <div className="tp-card" style={{ padding: '24px' }}>
                       <h3 style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-dark)', fontSize: '1.1rem' }}>
