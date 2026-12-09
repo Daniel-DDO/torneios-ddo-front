@@ -39,6 +39,7 @@ import PopupPunicao from '../components/PopupPunicao';
 import PopupCriarEquipe from '../components/PopupCriarEquipe';
 import PopupAdicionarMembroEquipe from '../components/PopupAdicionarMembroEquipe';
 import PopupDefinirCapitao from '../components/PopupDefinirCapitao';
+import PopupFinalizarLiga from '../components/PopupFinalizarLiga';
 import PopupConfigurarGrupos from '../components/PopupConfigurarGrupos';
 import SecaoGrupos from '../components/SecaoGrupos';
 import { PdfRelatorioFase } from '../components/RelatorioFase';
@@ -249,6 +250,7 @@ export function TelaFase() {
   const [showCriarEquipePopup, setShowCriarEquipePopup] = useState(false);
   const [showMembroEquipePopup, setShowMembroEquipePopup] = useState(false);
   const [showCapitaoPopup, setShowCapitaoPopup] = useState(false);
+  const [showFinalizarLigaPopup, setShowFinalizarLigaPopup] = useState(false);
 
   const [equipeExpandida, setEquipeExpandida] = useState<string | null>(null);
   const [validacaoElenco, setValidacaoElenco] = useState<string[] | null>(null);
@@ -399,6 +401,17 @@ export function TelaFase() {
       }));
   }, [participantes, equipePorParticipacao]);
 
+  const liderLiga = useMemo(() => {
+    if (tabelaoEquipes.length === 0) return null;
+    const t = tabelaoEquipes[0];
+    return {
+      nome: t.classificacao.nome,
+      imagem: equipePorId.get(t.classificacao.equipeId)?.imagem ?? null,
+      pontos: t.classificacao.pontos,
+      membros: t.membros.length,
+    };
+  }, [tabelaoEquipes, equipePorId]);
+
   const filteredParticipantes = useMemo(() => {
     const termo = searchTerm.toLowerCase();
     return participantes.filter(p =>
@@ -448,6 +461,14 @@ export function TelaFase() {
     queryClient.invalidateQueries({ queryKey: ['tabelao-equipes', faseId] });
     queryClient.invalidateQueries({ queryKey: ['equipes-torneio', torneioId] });
     queryClient.invalidateQueries({ queryKey: ['participantes-fase', faseId] });
+  };
+
+  const aposFinalizarLiga = () => {
+    queryClient.invalidateQueries({ queryKey: ['tabelao-equipes', faseId] });
+    queryClient.invalidateQueries({ queryKey: ['participantes-fase', faseId] });
+    queryClient.invalidateQueries({ queryKey: ['fase-detalhe', faseId] });
+    queryClient.invalidateQueries({ queryKey: ['analise-fase', faseId] });
+    queryClient.invalidateQueries({ queryKey: ['parecer-fase', faseId] });
   };
 
   const handleExportarPdf = async () => {
@@ -1143,6 +1164,15 @@ export function TelaFase() {
         }
         .clas-btn-header:hover { background: rgba(255,255,255,0.22); }
         .clas-btn-header:disabled { opacity: 0.6; cursor: not-allowed; }
+        .clas-btn-finalizar {
+          background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+          border-color: rgba(245, 158, 11, 0.6);
+          box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
+        }
+        .clas-btn-finalizar:hover {
+          background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+          transform: translateY(-1px);
+        }
         .clas-body { padding: 8px 0 0 0; }
         .clas-table-wrap { overflow-x: auto; }
         .clas-row { cursor: pointer; transition: background 0.2s; border-left: 6px solid transparent; }
@@ -1407,6 +1437,14 @@ export function TelaFase() {
                             <ClipboardCheck size={15} />
                           )}
                           Validar elenco
+                        </button>
+                        <button
+                          className="clas-btn-header clas-btn-finalizar"
+                          onClick={() => setShowFinalizarLigaPopup(true)}
+                          disabled={!liderLiga}
+                          title="Finalizar a liga e conceder o título à equipe campeã"
+                        >
+                          <Trophy size={15} /> Finalizar liga
                         </button>
                       </div>
                     )}
@@ -2059,6 +2097,16 @@ export function TelaFase() {
           membrosPorEquipe={membrosPorEquipe}
           onClose={() => setShowCapitaoPopup(false)}
           onSuccess={aposAlterarEquipes}
+        />
+      )}
+
+      {showFinalizarLigaPopup && (
+        <PopupFinalizarLiga
+          faseId={faseId || ''}
+          edicaoPadrao={fase?.torneioNome || ''}
+          lider={liderLiga}
+          onClose={() => setShowFinalizarLigaPopup(false)}
+          onSuccess={aposFinalizarLiga}
         />
       )}
     </DashboardLayout>
