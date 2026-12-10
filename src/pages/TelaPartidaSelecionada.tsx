@@ -523,6 +523,12 @@ export function TelaPartidaSelecionada() {
     return ['DIRETOR', 'PROPRIETARIO'].includes(currentUser.cargo);
   };
 
+  // DIRETOR e PROPRIETARIO podem anular e desanular partidas.
+  const hasAnularPermission = () => {
+    if (!currentUser) return false;
+    return ['DIRETOR', 'PROPRIETARIO'].includes(currentUser.cargo);
+  };
+
   const hasOwnerPermission = () => {
     if (!currentUser) return false;
     return currentUser.cargo === 'PROPRIETARIO';
@@ -1664,7 +1670,7 @@ export function TelaPartidaSelecionada() {
                         </button>
                       )}
 
-                      {hasOwnerPermission() && partida.mandante && partida.visitante && (
+                      {hasAnularPermission() && partida.mandante && partida.visitante && (
                         partida.anulada ? (
                           <button
                             className="btn-full"
