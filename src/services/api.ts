@@ -21,14 +21,77 @@ const isDev = import.meta.env.DEV;
 // O AppContext escuta e limpa o usuário SEM recarregar a página.
 export const EVENTO_SESSAO_EXPIRADA = 'auth:sessao-expirada';
 
-let currentServerIndex = Math.floor(Math.random() * SERVERS.length);
+// ---------------------------------------------------------------------------
+// AJUSTES
+// ---------------------------------------------------------------------------
+
+// Último servidor que respondeu com sucesso (o site já começa nele na próxima visita).
+const CHAVE_SERVIDOR = 'api_servidor_ativo';
+
+// Timeout de CADA tentativa (não da operação inteira). Curto de propósito:
+// servidor que não responde em poucos segundos é trocado pelo próximo.
+const TIMEOUT_LEITURA = 10000;
+const TIMEOUT_ESCRITA = 20000;
+
+// Quantas voltas completas pelos servidores antes de desistir.
+const RODADAS_LEITURA = 3;
+const RODADAS_ESCRITA = 2;
+
+// Pausa ao completar uma volta inteira sem sucesso (dá tempo de o Render subir).
+const PAUSA_ENTRE_RODADAS = 1500;
+
+// ---------------------------------------------------------------------------
+// SERVIDOR ATIVO (um só por vez, sem ping e sem requisições duplicadas)
+// ---------------------------------------------------------------------------
+
+function lerServidorSalvo(): number | null {
+  try {
+    const bruto = localStorage.getItem(CHAVE_SERVIDOR);
+    if (bruto === null) return null;
+    const v = Number(bruto);
+    return Number.isInteger(v) && v >= 0 && v < SERVERS.length ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+let servidorSalvo: number | null = lerServidorSalvo();
+let currentServerIndex: number =
+  servidorSalvo ?? Math.floor(Math.random() * SERVERS.length);
+
+// Marca o servidor como bom e persiste para a próxima visita.
+function confirmarServidor(idx: number) {
+  currentServerIndex = idx;
+  if (servidorSalvo === idx) return;
+  servidorSalvo = idx;
+  try {
+    localStorage.setItem(CHAVE_SERVIDOR, String(idx));
+  } catch {
+    /* storage indisponível: segue sem persistir */
+  }
+}
+
+// Passa para o próximo servidor, mas só se ninguém já tiver trocado.
+// Evita que várias requisições simultâneas falhando no mesmo servidor
+// rodem o índice várias vezes e pulem servidores bons.
+function avancarServidor(idxQueFalhou: number) {
+  if (currentServerIndex !== idxQueFalhou) return;
+  currentServerIndex = (idxQueFalhou + 1) % SERVERS.length;
+  if (isDev) {
+    console.warn(`Servidor falhou (${SERVERS[idxQueFalhou]}). Alternando para: ${SERVERS[currentServerIndex]}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// INSTÂNCIAS AXIOS
+// ---------------------------------------------------------------------------
 
 const axiosInstance = axios.create({
   baseURL: SERVERS[currentServerIndex],
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 15000,
+  timeout: TIMEOUT_LEITURA,
 });
 
 const microserviceInstance = axios.create({
@@ -47,14 +110,9 @@ const analiseInstance = axios.create({
   timeout: 25000,
 });
 
-interface CustomAxiosRequestConfig extends AxiosRequestConfig {
-  _retry?: boolean;      // já tentou outro servidor após erro 5xx/rede
-  _retryAuth?: boolean;  // já tentou outro servidor após 401
-}
-
+// O baseURL de cada tentativa é definido por executar(); aqui só entra o token.
 axiosInstance.interceptors.request.use(
   (config) => {
-    config.baseURL = SERVERS[currentServerIndex];
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -73,58 +131,6 @@ microserviceInstance.interceptors.request.use(
     return config;
   },
   (error) => Promise.reject(error)
-);
-
-function proximoServidor(): string {
-  currentServerIndex = (currentServerIndex + 1) % SERVERS.length;
-  return SERVERS[currentServerIndex];
-}
-
-axiosInstance.interceptors.response.use(
-  (response) => response,
-  async (error: AxiosError) => {
-    const originalRequest = error.config as CustomAxiosRequestConfig | undefined;
-
-    // --- 401 ---
-    // Só vale como "sessão expirada" se a requisição foi enviada COM token
-    // (um 401 de login com senha errada não pode derrubar nada).
-    if (error.response?.status === 401) {
-      const enviouToken = !!(originalRequest?.headers as Record<string, unknown> | undefined)?.Authorization;
-
-      if (enviouToken && originalRequest) {
-        // Com vários servidores, um deles pode estar mal configurado.
-        // Confirma em outro servidor antes de considerar a sessão inválida.
-        if (!originalRequest._retryAuth && SERVERS.length > 1) {
-          originalRequest._retryAuth = true;
-          const newUrl = proximoServidor();
-          if (isDev) {
-            console.warn(`401 recebido. Confirmando token em: ${newUrl}`);
-          }
-          originalRequest.baseURL = newUrl;
-          return axiosInstance(originalRequest);
-        }
-
-        // Dois servidores recusaram o token: sessão inválida de verdade.
-        encerrarSessao();
-      }
-
-      return Promise.reject(error);
-    }
-
-    // --- Falha de rede / 5xx: tenta outro servidor uma vez ---
-    if (originalRequest && !originalRequest._retry && shouldSwitchServer(error)) {
-      originalRequest._retry = true;
-      const newUrl = proximoServidor();
-      if (isDev) {
-        console.warn(`Erro no servidor principal. Trocando rota para: ${newUrl}`);
-      }
-      originalRequest.baseURL = newUrl;
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      return axiosInstance(originalRequest);
-    }
-
-    return Promise.reject(error);
-  }
 );
 
 // Sem logout aqui de propósito: o microsserviço é auxiliar. Um 401/403 dele
@@ -151,27 +157,125 @@ function encerrarSessao() {
   window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
 }
 
-function shouldSwitchServer(error: AxiosError) {
-  if (!error.response) return true;
-  const status = error.response.status;
-  return status >= 500 && status < 600;
+function temToken(): boolean {
+  try {
+    return !!localStorage.getItem('token');
+  } catch {
+    return false;
+  }
 }
+
+function esperar(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ---------------------------------------------------------------------------
+// EXECUTOR: chama UM servidor; se falhar, alterna para o próximo
+// ---------------------------------------------------------------------------
+//
+// - Sempre uma requisição por vez (nada de disparar nos 3 ao mesmo tempo).
+// - Começa no servidor que funcionou por último.
+// - Falha de rede / timeout / 5xx => alterna para o próximo e tenta de novo.
+// - ESCRITAS (POST/PUT/PATCH/DELETE) só alternam se a falha for "segura"
+//   (provavelmente não foi processada): sem resposta de rede ou 502/503/504.
+//   Timeout NÃO é retentado em escrita, porque o servidor pode ter processado.
+// - 401 com token: confirma em outro servidor antes de encerrar a sessão.
+// - 4xx (400, 403, 404, 409, 422...): resposta definitiva, rejeita na hora.
+
+function metodoIdempotente(metodo?: string): boolean {
+  const m = (metodo || 'get').toLowerCase();
+  return m === 'get' || m === 'head' || m === 'options';
+}
+
+// true => vale a pena tentar em outro servidor
+function falhaRetentavel(err: AxiosError, idempotente: boolean): boolean {
+  if (!err.response) {
+    if (idempotente) return true;
+    return err.code !== 'ECONNABORTED' && err.code !== 'ETIMEDOUT';
+  }
+  const status = err.response.status;
+  if (idempotente) return status >= 500 && status < 600;
+  return status === 502 || status === 503 || status === 504;
+}
+
+async function executar<T = any>(config: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+  const n = SERVERS.length;
+  const idempotente = metodoIdempotente(config.method);
+  const maxTentativas = n * (idempotente ? RODADAS_LEITURA : RODADAS_ESCRITA);
+  const timeout = config.timeout ?? (idempotente ? TIMEOUT_LEITURA : TIMEOUT_ESCRITA);
+  const enviouToken = temToken();
+  const confirmacoes401 = new Set<number>();
+
+  let ultimoErro: unknown;
+
+  for (let tentativa = 0; tentativa < maxTentativas; tentativa++) {
+    const idx = currentServerIndex;
+
+    try {
+      const res = await axiosInstance.request<T>({
+        ...config,
+        baseURL: SERVERS[idx],
+        timeout,
+      });
+      confirmarServidor(idx);
+      return res;
+    } catch (e) {
+      const err = e as AxiosError;
+
+      // Cancelado por quem chamou: sai sem alternar servidor.
+      if (axios.isCancel(err)) throw err;
+
+      ultimoErro = err;
+
+      // 401 com token: confirma em outro servidor antes de derrubar a sessão.
+      if (err.response?.status === 401 && enviouToken) {
+        confirmacoes401.add(idx);
+        if (confirmacoes401.size >= Math.min(2, n)) {
+          encerrarSessao();
+          throw err;
+        }
+        avancarServidor(idx);
+        continue;
+      }
+
+      // Resposta definitiva (4xx) ou falha que não pode ser repetida: rejeita já.
+      if (!falhaRetentavel(err, idempotente)) {
+        if (err.response) confirmarServidor(idx);
+        throw err;
+      }
+
+      // Falha de rede / 5xx / timeout: alterna para o próximo servidor.
+      avancarServidor(idx);
+
+      // Completou uma volta inteira sem sucesso: dá um respiro para o Render subir.
+      if ((tentativa + 1) % n === 0 && tentativa + 1 < maxTentativas) {
+        await esperar(PAUSA_ENTRE_RODADAS);
+      }
+    }
+  }
+
+  throw ultimoErro;
+}
+
+// ---------------------------------------------------------------------------
+// API PÚBLICA
+// ---------------------------------------------------------------------------
 
 export const API = {
   get<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
-    return axiosInstance.get<T>(endpoint, config);
+    return executar<T>({ ...config, url: endpoint, method: 'get' });
   },
   post<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
-    return axiosInstance.post<T>(endpoint, data, config);
+    return executar<T>({ ...config, url: endpoint, method: 'post', data });
   },
   put<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
-    return axiosInstance.put<T>(endpoint, data, config);
+    return executar<T>({ ...config, url: endpoint, method: 'put', data });
   },
   delete<T = any>(endpoint: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
-    return axiosInstance.delete<T>(endpoint, config);
+    return executar<T>({ ...config, url: endpoint, method: 'delete' });
   },
   patch<T = any>(endpoint: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
-    return axiosInstance.patch<T>(endpoint, data, config);
+    return executar<T>({ ...config, url: endpoint, method: 'patch', data });
   }
 };
 
@@ -200,7 +304,7 @@ export const API_ANALISE = {
 };
 
 // Usado pelo useLeilaoSocket para abrir o WS no mesmo servidor que o axios
-// está usando agora, e para poder rotacionar entre os 2 em caso de queda.
+// está usando agora, e para poder rotacionar entre os servidores em caso de queda.
 export function getActiveHttpBaseURL(): string {
   return SERVERS[currentServerIndex];
 }
